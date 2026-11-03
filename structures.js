@@ -56,24 +56,26 @@ export const structuresPubliees = () => publiees;
 
 // Pour chaque structure : le dernier numéro vérifié gagne ; un numéro OSM marqué faux est retiré.
 export function etatNumeros(db) {
-  const lignes = db.prepare(`SELECT structure_id, tel, statut FROM numeros
+  const lignes = db.prepare(`SELECT structure_id, tel, statut, COALESCE(verifie_le, cree_le) AS le FROM numeros
     WHERE statut IN ('verifie', 'rejete') ORDER BY COALESCE(verifie_le, cree_le), id`).all();
-  const verifies = new Map();
+  const verifies = new Map(); // structure_id -> { tel, le }
   const rejetes = new Map();
   for (const l of lignes) {
-    if (l.statut === 'verifie') verifies.set(l.structure_id, l.tel);
+    if (l.statut === 'verifie') verifies.set(l.structure_id, { tel: l.tel, le: l.le });
     else {
       if (!rejetes.has(l.structure_id)) rejetes.set(l.structure_id, new Set());
       rejetes.get(l.structure_id).add(l.tel);
       // Un numéro rejeté après avoir été vérifié n'est plus valable.
-      if (verifies.get(l.structure_id) === l.tel) verifies.delete(l.structure_id);
+      if (verifies.get(l.structure_id)?.tel === l.tel) verifies.delete(l.structure_id);
     }
   }
   return { verifies, rejetes };
 }
 
+// « le » : date de la dernière vérification (AAAA-MM-JJ), affichée dans l'app.
 export function telFinal(s, { verifies, rejetes }) {
-  if (verifies.has(s.id)) return { tel: verifies.get(s.id), ok: 1 };
+  const v = verifies.get(s.id);
+  if (v) return { tel: v.tel, ok: 1, le: String(v.le || '').slice(0, 10) };
   if (s.tel && !rejetes.get(s.id)?.has(s.tel)) return { tel: s.tel, ok: 0 };
   return { tel: '', ok: 0 };
 }
@@ -82,9 +84,9 @@ export function publier(db) {
   chargerAjoutees(db);
   const etat = etatNumeros(db);
   publiees = structuresBase().map((s) => {
-    const { tel, ok } = telFinal(s, etat);
+    const { tel, ok, le } = telFinal(s, etat);
     const sortie = { ...s, tel };
-    if (ok) sortie.ok = 1;
+    if (ok) Object.assign(sortie, { ok: 1, vl: le });
     return sortie;
   });
   writeFileSync(fichierPublic, JSON.stringify({ source: base.source, mis_a_jour: base.mis_a_jour, structures: publiees }));

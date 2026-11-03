@@ -43,7 +43,7 @@ function repondreStructuresProches(la, lo, origineTexte) {
     '',
     ...choix.map((s, i) => [
       `*${i + 1}.* ${s.n || LIBELLE_TYPE[s.t]} (${LIBELLE_TYPE[s.t]}) · ${km(s.km)}`,
-      s.tel ? `    📞 ${s.tel}${s.ok ? ' ✔ vérifié' : ''}` : '    📞 numéro inconnu',
+      s.tel ? `    📞 ${s.tel}${s.ok ? ` ✔ vérifié${s.vl ? ` le ${s.vl.split('-').reverse().join('/')}` : ''}` : ' (à vérifier)'}` : '    📞 numéro inconnu',
       `    🧭 https://www.google.com/maps/dir/?api=1&destination=${s.la},${s.lo}`,
     ].join('\n')),
     '',
