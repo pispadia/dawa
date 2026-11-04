@@ -141,6 +141,7 @@ function texteAlerte(alerte) {
     ? tFr('sms_position', { lien: `https://maps.google.com/?q=${p.la.toFixed(5)},${p.lo.toFixed(5)}`, m: p.precision })
       + (p.ancienne ? ' (dernière position connue)' : '')
     : tFr('sms_sans_position'));
+  if (alerte.suivi) lignes.push(tFr('sms_suivi', { lien: lienSuivi(alerte.suivi.id) }));
   const med = resumeMedical();
   if (med) lignes.push(med);
   lignes.push(tFr('sms_fin'));
@@ -257,6 +258,7 @@ function vueAlerte() {
           </div>`).join('')}</div>
         <p class="aide-petite">${t('sms_appuie')}</p>`
       : `<p style="margin:0">${t('aucun_proche')}</p><a class="bouton secondaire" href="#fiche">${t('ajouter_proches')}</a>`}
+      ${alerte.suivi ? `<p class="suivi-actif">🔴 ${t('suivi_actif')}</p>` : ''}
     </section>
 
     <section class="carte etape">
@@ -343,6 +345,7 @@ async function lancerAlerte(type) {
       ecrire('dawa.alerte', alerte, sessionStorage);
       if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
       rendre();
+      demarrerSuivi();
     }
   }, 1000);
   const trouvee = await p;
@@ -351,12 +354,90 @@ async function lancerAlerte(type) {
   alerte.position = trouvee || (position ? { ...position, ancienne: true } : null);
   alerte.positionStatut = alerte.position ? 'ok' : 'ko';
   if (etapeSos === 'alerte') ecrire('dawa.alerte', alerte, sessionStorage);
+  if (alerte.suivi && alerte.position) envoyerPositionSuivi(alerte.position, true);
   await chargerStructures();
   if (etapeSos === 'alerte' && location.hash.startsWith('#sos')) rendre();
 }
 
+// --- Suivi de la position en direct (pour les proches) ---------------------------
+// Avec internet, l'alerte crée un lien de suivi ajouté au SMS. Tant que l'alerte dure,
+// la position y est envoyée toutes les 15 s au plus. Sans internet, le SMS garde la position fixe.
+
+const lienSuivi = (id) => `${location.origin}/suivi?i=${encodeURIComponent(id)}`;
+let veilleSuivi = null;
+let dernierEnvoiSuivi = 0;
+let creationSuivi = false;
+
+async function demarrerSuivi() {
+  if (!alerte || etapeSos !== 'alerte' || alerte.suivi || creationSuivi) return;
+  creationSuivi = true;
+  try {
+    const p = alerte.position;
+    const res = await fetch('/api/suivi', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(p ? { la: p.la, lo: p.lo, precision: p.precision } : {}),
+    });
+    if (!res.ok) return;
+    const { id, cle } = await res.json();
+    if (!alerte) {
+      envoyerFinSuivi({ id, cle });
+      return;
+    }
+    alerte.suivi = { id, cle };
+    ecrire('dawa.alerte', alerte, sessionStorage);
+    surveillerPosition();
+    if (location.hash === '' || location.hash.startsWith('#sos')) rendre();
+  } catch {
+    // Pas d'internet : l'alerte marche sans suivi.
+  } finally {
+    creationSuivi = false;
+  }
+}
+
+function envoyerPositionSuivi(p, forcer = false) {
+  if (!alerte?.suivi || (!forcer && Date.now() - dernierEnvoiSuivi < 15000)) return;
+  dernierEnvoiSuivi = Date.now();
+  fetch(`/api/suivi/${encodeURIComponent(alerte.suivi.id)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cle: alerte.suivi.cle, la: p.la, lo: p.lo, precision: p.precision }),
+  }).catch(() => {});
+}
+
+function surveillerPosition() {
+  if (veilleSuivi !== null || !navigator.geolocation) return;
+  veilleSuivi = navigator.geolocation.watchPosition((g) => {
+    if (!alerte) return;
+    const p = { la: g.coords.latitude, lo: g.coords.longitude, precision: Math.round(g.coords.accuracy), quand: Date.now() };
+    const avant = alerte.position;
+    alerte.position = p;
+    alerte.positionStatut = 'ok';
+    ecrire('dawa.alerte', alerte, sessionStorage);
+    envoyerPositionSuivi(p);
+    // On redessine seulement si la position était inconnue ou ancienne (sinon l'écran bougerait sans arrêt).
+    if ((!avant || avant.ancienne) && etapeSos === 'alerte' && location.hash.startsWith('#sos')) rendre();
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+}
+
+function envoyerFinSuivi(suivi) {
+  fetch(`/api/suivi/${encodeURIComponent(suivi.id)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cle: suivi.cle, fin: true }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+function arreterSuivi() {
+  if (veilleSuivi !== null) navigator.geolocation.clearWatch(veilleSuivi);
+  veilleSuivi = null;
+  if (alerte?.suivi) envoyerFinSuivi(alerte.suivi);
+}
+
 function terminerAlerte() {
   clearInterval(minuteurCompte);
+  arreterSuivi();
   alerte = null;
   etapeSos = 'accueil';
   try { sessionStorage.removeItem('dawa.alerte'); } catch {}
@@ -719,6 +800,7 @@ vue.addEventListener('click', (e) => {
       alerte.position = p || (alerte.position && { ...alerte.position, ancienne: true });
       alerte.positionStatut = alerte.position ? 'ok' : 'ko';
       ecrire('dawa.alerte', alerte, sessionStorage);
+      if (alerte.suivi && p) envoyerPositionSuivi(p, true);
       rendre();
     });
   } else if (action === 'ma-position') {
@@ -798,5 +880,10 @@ if ('serviceWorker' in navigator) {
 changerLangue(langueActuelle());
 majHorsLigne();
 rendre();
+// Alerte en cours retrouvée (retour depuis l'appli Téléphone ou SMS) : le suivi reprend.
+if (alerte && etapeSos === 'alerte') {
+  if (alerte.suivi) surveillerPosition();
+  else demarrerSuivi();
+}
 // On charge les structures dès l'ouverture : en cas d'alerte, elles sont déjà prêtes.
 chargerStructures().then(() => { if (alerte || location.hash.startsWith('#proche')) rendre(); });

@@ -5,6 +5,7 @@ Application gratuite pour les urgences médicales, pensée pour les zones où le
 - **SOS** : on choisit le type d'urgence, puis on a 5 secondes pour annuler. L'app propose ensuite :
   - l'appel au 1515 (SAMU) ou au 18 (pompiers) ;
   - un SMS déjà rempli avec la position GPS et la fiche médicale, pour les proches et pour la structure de santé joignable la plus proche ;
+  - avec internet, un **lien de suivi en direct** ajouté au SMS : les proches voient la position se mettre à jour sur une carte (page `/suivi`), jusqu'à la fin de l'alerte et 2 heures au plus ;
   - les gestes de premiers secours à faire en attendant.
 - **Santé proche** : hôpitaux, centres, postes et cases de santé, maternités et pharmacies de tout le Sénégal, triés par distance, avec appel et itinéraire. Ça marche avec le GPS ou une ville choisie. Affichage en **liste** (hors ligne) ou sur une **carte** (Leaflet + fond OpenStreetMap, internet nécessaire).
 - **Premiers secours** : 11 fiches (inconscient, étouffement, saignement, accouchement, serpent, scorpion, brûlure, convulsions, accident, diarrhée, fièvre). Le bouton « Écouter » les lit à voix haute ; en wolof, il joue l'enregistrement fait par l'équipe s'il existe.
@@ -115,6 +116,7 @@ Espace équipe › onglet **Audio wolof** (de préférence sur un téléphone An
 - **Limite d'envois par adresse IP** : 10 par heure pour les propositions, signalements et réservations ; 10 essais par 15 minutes pour les connexions pharmacie et équipe. Derrière un hébergeur (Render, Railway…), il faut définir `TRUST_PROXY=1` pour que l'IP réelle soit utilisée. Les compteurs sont en mémoire et remis à zéro à chaque redémarrage.
 - **Les données OSM contiennent des doublons et des erreurs** de type ou de nom. Le bouton « Signaler une erreur » sert à les corriger au fil du temps.
 - **Le SMS n'est pas envoyé automatiquement** : il s'ouvre déjà rempli et il faut appuyer sur « Envoyer ». L'envoi automatique demandera une vraie app Android (Capacitor).
+- **Le suivi en direct est gardé en mémoire** ([suivi.js](suivi.js)) : un redémarrage du serveur pendant une alerte coupe le lien. Il demande internet sur le téléphone en alerte ; sans internet, le SMS garde la position fixe.
 - **La position n'est pas transmise au SAMU** : il faudra un partenariat avec lui.
 - **Pas encore d'USSD** : il faut un accord avec les opérateurs.
 - **Le wolof est une première traduction** : à faire relire par un locuteur. Les fiches restent écrites en français ; l'audio wolof est à enregistrer par l'équipe (voir plus haut).

@@ -48,7 +48,12 @@ export function rechercher(db, { terme, quartier, canal = 'web' }) {
   return resultats;
 }
 
-export class ErreurMetier extends Error {}
+export class ErreurMetier extends Error {
+  constructor(message, statut = 400) {
+    super(message);
+    this.statut = statut;
+  }
+}
 
 export function reserver(db, { pharmacie_id, medicament_id, quantite = 1, client_nom, client_tel, canal = 'web' }) {
   quantite = Number.parseInt(quantite, 10);

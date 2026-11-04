@@ -11,6 +11,7 @@ import { chargerBase, publier, structuresBase, normaliserTel } from './structure
 import { routesAdmin, estAdmin, Fichier, JETON_ADMIN } from './admin.js';
 import { persistanceActive, restaurer, inserer } from './persistance.js';
 import { restaurerAudio, fichesAvecAudio, lireAudio, routesAudio } from './audio.js';
+import { creerSuivi, majSuivi, lireSuivi } from './suivi.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const dossierPublic = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -80,6 +81,7 @@ const echapperXml = (s) => s.replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`)
 const HEURE = 60 * 60 * 1000;
 const LIMITES = {
   'POST /api/numeros': [10, HEURE],
+  'POST /api/suivi': [10, HEURE],
   'POST /api/signalements': [10, HEURE],
   'POST /api/reservations': [10, HEURE],
   'POST /api/connexion': [10, 15 * 60 * 1000],
@@ -119,6 +121,7 @@ setInterval(() => {
 const publiques = {
   'GET /api/quartiers': () => Object.keys(QUARTIERS),
   'GET /api/audio': () => ({ wo: fichesAvecAudio(db) }),
+  'POST /api/suivi': async (req) => creerSuivi(await lireCorps(req)),
 
   'GET /api/suggestions': (req, url) => chercherMedicaments(db, url.searchParams.get('q') || '', 6),
 
@@ -324,6 +327,13 @@ const serveur = http.createServer(async (req, res) => {
       return json(res, 429, { erreur: 'Trop d\'envois en peu de temps. Réessaie plus tard.' });
     }
     if (publiques[cle]) return json(res, 200, await publiques[cle](req, url));
+    // /api/suivi/<id> : lu par les proches (GET), mis à jour par le téléphone en alerte (POST).
+    const suivi = /^\/api\/suivi\/([\w-]{8,32})$/.exec(url.pathname);
+    if (suivi && req.method === 'GET') {
+      res.setHeader('Cache-Control', 'no-store');
+      return json(res, 200, lireSuivi(suivi[1]));
+    }
+    if (suivi && req.method === 'POST') return json(res, 200, majSuivi(suivi[1], await lireCorps(req)));
     if (privees[cle]) {
       const id = pharmacieConnectee(req);
       if (!id) return json(res, 401, { erreur: 'Connecte-toi d\'abord.' });
@@ -348,7 +358,7 @@ const serveur = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/audio/') && servirAudio(res, url.pathname)) return;
     return await servirFichier(res, url.pathname);
   } catch (e) {
-    if (e instanceof ErreurMetier) return json(res, 400, { erreur: e.message });
+    if (e instanceof ErreurMetier) return json(res, e.statut, { erreur: e.message });
     console.error(e);
     return json(res, 500, { erreur: 'Erreur serveur' });
   }

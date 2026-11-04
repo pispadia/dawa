@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dawa : suivi d'une alerte</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#b42318">
+  <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <style>
+    body { margin: 0; }
+    .tete { background: #b42318; color: #fff; padding: 12px 16px; }
+    .tete h1 { margin: 0; font-size: 1.15rem; }
+    .tete p { margin: 2px 0 0; font-size: .9rem; opacity: .92; }
+    .tete.finie { background: #5b6b65; }
+    #carte { height: 58vh; min-height: 280px; }
+    .infos { padding: 12px 16px 24px; display: grid; gap: 10px; max-width: 640px; margin: 0 auto; }
+    .etat { font-weight: 700; }
+    .etat.vieux { color: var(--orange); }
+    .coords { font-family: ui-monospace, Consolas, monospace; font-size: 1.05rem; }
+    .ligne-boutons { display: flex; gap: 8px; flex-wrap: wrap; }
+    .vide { padding: 40px 16px; text-align: center; color: var(--texte-doux); }
+  </style>
+</head>
+<body>
+  <header class="tete" id="tete">
+    <h1>🚨 Alerte Dawa : position en direct</h1>
+    <p id="sous-titre">Chargement…</p>
+  </header>
+  <div id="carte"></div>
+  <main class="infos">
+    <div class="etat" id="etat"></div>
+    <div class="coords" id="coords"></div>
+    <div class="ligne-boutons">
+      <a class="bouton" id="itineraire" target="_blank" rel="noopener">🗺️ Itinéraire (Google Maps)</a>
+      <a class="bouton secondaire" href="tel:1515">🚑 SAMU 1515</a>
+      <a class="bouton secondaire" href="tel:18">🚒 Pompiers 18</a>
+    </div>
+    <p class="aide-petite">La position est mise à jour automatiquement tant que l'alerte est en cours, et seulement quand le téléphone
+      a internet. Si la dernière mise à jour est ancienne, appelle la personne. Ce lien s'arrête au plus tard 2 heures après l'alerte.</p>
+    <p class="aide-petite"><a href="/">Dawa</a> : application gratuite d'urgence médicale au Sénégal. Fond de carte © les contributeurs d'OpenStreetMap.</p>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script>
+    const id = new URLSearchParams(location.search).get('i') || '';
+    const $ = (x) => document.getElementById(x);
+    let carte = null;
+    let point = null;
+    let cercle = null;
+
+    const duree = (ms) => {
+      const s = Math.max(0, Math.round(ms / 1000));
+      if (s < 60) return `${s} s`;
+      const m = Math.round(s / 60);
+      return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+    };
+
+    function afficher(d) {
+      const tete = $('tete');
+      tete.classList.toggle('finie', d.termine);
+      $('sous-titre').textContent = d.termine
+        ? 'Alerte terminée par la personne.'
+        : `Alerte lancée il y a ${duree(d.maintenant - d.cree)}.`;
+      if (d.la === null) {
+        $('etat').textContent = 'Position pas encore reçue. Elle s\'affichera dès que le téléphone aura capté le GPS et internet.';
+        return;
+      }
+      const age = d.maintenant - d.maj;
+      $('etat').textContent = `Dernière position reçue il y a ${duree(age)}${d.precision ? ` (précision ± ${d.precision} m)` : ''}`;
+      $('etat').classList.toggle('vieux', age > 3 * 60 * 1000);
+      $('coords').textContent = `${d.la.toFixed(5)}, ${d.lo.toFixed(5)}`;
+      $('itineraire').href = `https://www.google.com/maps/dir/?api=1&destination=${d.la},${d.lo}`;
+      if (!window.L) return;
+      const pos = [d.la, d.lo];
+      if (!carte) {
+        carte = L.map('carte').setView(pos, 16);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(carte);
+        point = L.circleMarker(pos, { radius: 10, color: '#fff', weight: 3, fillColor: '#b42318', fillOpacity: 1 }).addTo(carte);
+        cercle = L.circle(pos, { radius: d.precision || 0, color: '#b42318', weight: 1, fillOpacity: 0.1 }).addTo(carte);
+      } else {
+        point.setLatLng(pos);
+        cercle.setLatLng(pos).setRadius(d.precision || 0);
+        if (!carte.getBounds().contains(pos)) carte.panTo(pos);
+      }
+    }
+
+    async function charger() {
+      try {
+        const res = await fetch(`/api/suivi/${encodeURIComponent(id)}`, { cache: 'no-store' });
+        if (res.status === 404 || res.status === 400) {
+          $('sous-titre').textContent = 'Ce suivi est terminé ou le lien est incorrect.';
+          $('etat').textContent = 'Si tu es inquiet ou inquiète, appelle la personne, ou le 1515 en cas d\'urgence.';
+          $('carte').innerHTML = '<p class="vide">Aucune position à afficher.</p>';
+          return false;
+        }
+        afficher(await res.json());
+      } catch {
+        $('sous-titre').textContent = 'Pas de connexion : nouvel essai dans quelques secondes…';
+      }
+      return true;
+    }
+
+    (async function boucle() {
+      if (await charger()) setTimeout(boucle, 10000);
+    })();
+  </script>
+</body>
+</html>
