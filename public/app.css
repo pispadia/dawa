@@ -229,3 +229,6 @@ textarea {
 
 /* Suivi en direct pendant l'alerte */
 .suivi-actif { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--rouge-clair, #fde8e7); color: var(--rouge, #b42318); font-size: .88rem; font-weight: 600; }
+
+.case-partage { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.case-partage input { margin-top: 4px; width: 20px; height: 20px; flex: none; }

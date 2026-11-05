@@ -45,7 +45,7 @@ function ecrire(cle, valeur, stockage = localStorage) {
   try { stockage.setItem(cle, JSON.stringify(valeur)); return true; } catch { return false; }
 }
 
-const FICHE_VIDE = { nom: '', annee: '', groupe: '', allergies: '', maladies: [], traitements: '', notes: '', contacts: [] };
+const FICHE_VIDE = { nom: '', annee: '', groupe: '', allergies: '', maladies: [], traitements: '', notes: '', contacts: [], partageSecours: false };
 let fiche = { ...FICHE_VIDE, ...lire('dawa.fiche', {}) };
 
 // --- Position ---------------------------------------------------------------
@@ -376,7 +376,12 @@ async function demarrerSuivi() {
     const res = await fetch('/api/suivi', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(p ? { la: p.la, lo: p.lo, precision: p.precision } : {}),
+      body: JSON.stringify({
+        ...(p ? { la: p.la, lo: p.lo, precision: p.precision } : {}),
+        type: alerte.type,
+        // La fiche ne part que si la personne l'a accepté dans « Ma fiche ».
+        ...(fiche.partageSecours ? { fiche: { nom: fiche.nom, annee: fiche.annee, resume: resumeMedical() } } : {}),
+      }),
     });
     if (!res.ok) return;
     const { id, cle } = await res.json();
@@ -696,6 +701,8 @@ function vueMaFiche() {
         <div id="contacts" class="formulaire">${contacts.map(ligneContact).join('')}</div>
         <button type="button" class="bouton petit secondaire" data-action="ajouter-contact" style="justify-self:start">+ ${t('ajouter')}</button>
       </div>
+      <label class="carte case-partage"><input type="checkbox" name="partage" ${fiche.partageSecours ? 'checked' : ''}>
+        <span><b>${t('partage_secours')}</b><br><span class="aide-petite">${t('partage_secours_aide')}</span></span></label>
       <button class="bouton enorme" type="submit">${t('enregistrer')}</button>
     </form>`;
 }
@@ -729,6 +736,7 @@ function enregistrerFiche(form) {
     contacts: tels.map((tel, i) => ({ nom: String(noms[i] || '').trim(), tel: normaliserTel(tel) }))
       .filter((c) => c.tel.replace(/\D/g, '').length >= 9)
       .slice(0, 6),
+    partageSecours: d.get('partage') === 'on',
   };
   toast(ecrire('dawa.fiche', fiche) ? t('enregistre') : t('stockage_ko'));
   rendre();

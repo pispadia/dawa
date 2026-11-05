@@ -83,6 +83,15 @@ Un numéro vérifié s'affiche avec **✔ vérifié** dans l'app et dans le bot 
 
 Tout est stocké dans la table `numeros` de `data/dawa.db`, avec la source, la date et une note.
 
+## Tableau de bord des secours (démo)
+
+Page : `/centre-secours`, avec le même jeton que l'espace équipe. C'est une **démonstration** : elle n'est reliée à aucun service de secours. Elle montre ce que le SAMU ou les sapeurs-pompiers pourraient voir.
+
+- Les alertes SOS en cours (lancées avec internet) apparaissent sur une carte, avec le type d'urgence, la position mise à jour, la structure la plus proche et son numéro.
+- La fiche médicale n'apparaît que si la personne a coché « Montrer ma fiche aux secours partenaires » dans *Ma fiche*. Elle n'est jamais montrée aux proches et disparaît après 2 heures.
+- « Prise en charge » n'est visible que sur le tableau de bord : la personne en alerte n'est jamais rassurée à tort.
+- « Simuler une alerte » crée des alertes fictives (marquées DÉMO) pour présenter le tableau sans téléphone.
+
 ## Enregistrer l'audio wolof des fiches
 
 Espace équipe › onglet **Audio wolof** (de préférence sur un téléphone Android avec Chrome). Pour chaque fiche, le texte français est affiché : une personne qui parle bien wolof le lit en le traduisant, puis réécoute et appuie sur « Publier ». 5 minutes au plus par fiche. L'enregistrement est sauvegardé dans Supabase (table `audio_fiches`) et joué dans l'app quand la langue WO est choisie. Sur un téléphone, il reste disponible hors ligne une fois écouté.

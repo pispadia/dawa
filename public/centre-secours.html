@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dawa : tableau de bord des secours (démo)</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <style>
+    body { margin: 0; }
+    .bandeau-demo { background: #fdf0e4; color: #8a4b00; text-align: center; font-size: .85rem; padding: 6px 12px; font-weight: 600; }
+    .barre { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--bordure); background: var(--surface); }
+    .barre h1 { margin: 0; font-size: 1.15rem; }
+    .compteurs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .grille { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; height: calc(100vh - 100px); }
+    @media (max-width: 820px) { .grille { grid-template-columns: 1fr; height: auto; } #carte { height: 55vh; order: -1; } }
+    .liste { overflow-y: auto; padding: 12px; display: grid; gap: 10px; align-content: start; background: var(--fond); }
+    #carte { height: 100%; min-height: 320px; }
+    .alerte { padding: 12px 14px; display: grid; gap: 6px; cursor: pointer; border: 2px solid transparent; }
+    .alerte.choisie { border-color: var(--rouge); }
+    .alerte.nouvelle { animation: clignote 1s ease-in-out 4; }
+    @keyframes clignote { 50% { background: #fdecea; } }
+    .alerte .tete { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+    .alerte .type { font-weight: 800; font-size: 1.05rem; }
+    .alerte dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; font-size: .88rem; }
+    .alerte dt { color: var(--texte-doux); }
+    .alerte dd { margin: 0; }
+    .fiche-med { background: #fdecea; color: #7a1a12; border-radius: 8px; padding: 6px 8px; font-size: .88rem; }
+    .fiche-med.absente { background: var(--surface-2); color: var(--texte-doux); }
+    .terminee { opacity: .55; }
+    .vide { text-align: center; color: var(--texte-doux); padding: 30px 10px; }
+  </style>
+</head>
+<body>
+  <div class="bandeau-demo">⚠️ Démonstration : ce tableau n'est relié à aucun service de secours. Il montre ce que le SAMU ou les sapeurs-pompiers pourraient voir avec Dawa.</div>
+
+  <section id="ecran-connexion" class="cache">
+    <form id="form-connexion" class="carte formulaire" style="max-width:380px;margin:40px auto">
+      <h1 style="font-size:1.3rem">Tableau de bord des secours</h1>
+      <p class="sous-titre" style="margin:0">Accès réservé à l'équipe Dawa (même jeton que l'espace équipe).</p>
+      <div><label for="jeton">Jeton équipe</label><input id="jeton" type="password" required autocomplete="current-password"></div>
+      <p class="erreur" id="erreur-connexion"></p>
+      <button class="bouton" type="submit">Entrer</button>
+    </form>
+  </section>
+
+  <section id="ecran-app" class="cache">
+    <div class="barre">
+      <h1>🚑 Alertes Dawa en cours</h1>
+      <div class="compteurs" id="compteurs"></div>
+      <div class="ligne-boutons">
+        <button class="bouton petit" id="simuler">➕ Simuler une alerte</button>
+        <button class="bouton petit secondaire" id="effacer">Effacer les alertes de démo</button>
+        <button class="bouton petit secondaire" id="sortir">Se déconnecter</button>
+      </div>
+    </div>
+    <div class="grille">
+      <div class="liste" id="liste"><p class="vide">Chargement…</p></div>
+      <div id="carte"></div>
+    </div>
+  </section>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script type="module">
+    import { api, echapper, toast } from '/commun.js';
+
+    const $ = (id) => document.getElementById(id);
+    const TYPES = {
+      accouchement: ['🤱', 'Accouchement'], accident: ['🚗', 'Accident'], malaise: ['😵', 'Malaise / évanouissement'],
+      saignement: ['🩸', 'Saignement grave'], morsure: ['🐍', 'Morsure de serpent'], brulure: ['🔥', 'Brûlure'],
+      enfant: ['👶', 'Enfant malade'], autre: ['❗', 'Autre urgence'],
+    };
+    const TYPES_SOIN = ['hopital', 'centre', 'maternite', 'poste', 'case', 'clinique'];
+    const LIBELLES = { hopital: 'Hôpital', centre: 'Centre de santé', maternite: 'Maternité', poste: 'Poste de santé', case: 'Case de santé', clinique: 'Clinique' };
+
+    let jeton = null;
+    try { jeton = sessionStorage.getItem('dawa.equipe'); } catch {}
+    let alertes = [];
+    let choisie = null;
+    let dejaVues = new Set();
+    let structures = [];
+    let carte = null;
+    const marqueurs = new Map();
+    let minuteur = null;
+
+    const appel = (chemin, options = {}) => api(chemin, { ...options, jeton }).catch((e) => {
+      if (e.statut === 401) sortir();
+      throw e;
+    });
+
+    function sortir() {
+      jeton = null;
+      clearInterval(minuteur);
+      try { sessionStorage.removeItem('dawa.equipe'); } catch {}
+      $('ecran-app').classList.add('cache');
+      $('ecran-connexion').classList.remove('cache');
+    }
+
+    $('form-connexion').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      jeton = $('jeton').value.trim();
+      try {
+        await api('/api/admin/alertes', { jeton });
+        try { sessionStorage.setItem('dawa.equipe', jeton); } catch {}
+        demarrer();
+      } catch (err) { $('erreur-connexion').textContent = err.message; }
+    });
+    $('sortir').addEventListener('click', sortir);
+
+    const duree = (ms) => {
+      const s = Math.max(0, Math.round(ms / 1000));
+      if (s < 60) return `${s} s`;
+      const m = Math.round(s / 60);
+      return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+    };
+    function distanceKm(la1, lo1, la2, lo2) {
+      const r = (d) => (d * Math.PI) / 180;
+      const a = Math.sin(r(la2 - la1) / 2) ** 2 + Math.cos(r(la1)) * Math.cos(r(la2)) * Math.sin(r(lo2 - lo1) / 2) ** 2;
+      return 6371 * 2 * Math.asin(Math.sqrt(a));
+    }
+    function plusProche(a, avecTel) {
+      let mieux = null;
+      for (const s of structures) {
+        if (!TYPES_SOIN.includes(s.t) || (avecTel && !s.tel)) continue;
+        const km = distanceKm(a.la, a.lo, s.la, s.lo);
+        if (!mieux || km < mieux.km) mieux = { ...s, km };
+      }
+      return mieux;
+    }
+    const km = (x) => (x < 1 ? `${Math.round(x * 1000)} m` : `${x.toFixed(1)} km`);
+    const etatTel = (s) => (s.ok ? '<span class="pastille verte">✔ vérifié</span>' : '<span class="pastille orange">à vérifier</span>');
+
+    async function demarrer() {
+      $('ecran-connexion').classList.add('cache');
+      $('ecran-app').classList.remove('cache');
+      if (!carte) {
+        carte = L.map('carte').setView([14.5, -14.5], 7);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(carte);
+      }
+      if (!structures.length) {
+        try { structures = (await fetch('/data/structures.json').then((r) => r.json())).structures; } catch {}
+      }
+      await charger(true);
+      clearInterval(minuteur);
+      minuteur = setInterval(() => charger(false), 5000);
+    }
+
+    async function charger(premiere) {
+      try { alertes = await appel('/api/admin/alertes'); } catch { return; }
+      const nouvelles = alertes.filter((a) => !dejaVues.has(a.id));
+      if (!premiere && nouvelles.some((a) => !a.termine)) {
+        toast(`🚨 Nouvelle alerte : ${TYPES[nouvelles[0].type]?.[1] || 'urgence'}`);
+        if (navigator.vibrate) navigator.vibrate(300);
+      }
+      dejaVues = new Set(alertes.map((a) => a.id));
+      afficher(premiere ? [] : nouvelles.map((a) => a.id));
+    }
+
+    function afficher(nouvellesIds) {
+      const enCours = alertes.filter((a) => !a.termine);
+      $('compteurs').innerHTML = `<span class="pastille rouge">${enCours.length} en cours</span>
+        <span class="pastille">${enCours.filter((a) => !a.vu).length} non prises en charge</span>`;
+      const maintenant = Date.now();
+      $('liste').innerHTML = alertes.map((a) => {
+        const [icone, libelle] = TYPES[a.type] || TYPES.autre;
+        const proche = a.la !== null ? plusProche(a) : null;
+        const joignable = a.la !== null ? plusProche(a, true) : null;
+        const f = a.fiche;
+        const age = f?.annee ? `${new Date().getFullYear() - Number(f.annee)} ans` : '';
+        return `<article class="carte alerte ${a.id === choisie ? 'choisie' : ''} ${nouvellesIds.includes(a.id) ? 'nouvelle' : ''} ${a.termine ? 'terminee' : ''}" data-id="${a.id}">
+          <div class="tete"><span class="type">${icone} ${libelle}</span>
+            <span>${a.demo ? '<span class="pastille orange">DÉMO</span> ' : ''}${a.termine ? '<span class="pastille">Terminée</span>' : a.vu ? '<span class="pastille verte">✔ Prise en charge</span>' : '<span class="pastille rouge">Nouvelle</span>'}</span></div>
+          <dl>
+            <dt>Lancée</dt><dd>il y a ${duree(maintenant - a.cree)}</dd>
+            <dt>Position</dt><dd>${a.la === null ? 'pas encore reçue' : `${a.la.toFixed(5)}, ${a.lo.toFixed(5)}${a.precision ? ` (± ${a.precision} m)` : ''}<br>mise à jour il y a ${duree(maintenant - a.maj)}`}</dd>
+            ${proche ? `<dt>Plus proche</dt><dd>${echapper(proche.n || LIBELLES[proche.t])} (${LIBELLES[proche.t]}), ${km(proche.km)}</dd>` : ''}
+            ${joignable && joignable.id !== proche?.id ? `<dt>Joignable</dt><dd>${echapper(joignable.n || LIBELLES[joignable.t])}, ${km(joignable.km)} · <a href="tel:${joignable.tel}">${echapper(joignable.tel)}</a> ${etatTel(joignable)}</dd>` : ''}
+            ${joignable && joignable.id === proche?.id ? `<dt>Téléphone</dt><dd><a href="tel:${proche.tel}">${echapper(proche.tel)}</a> ${etatTel(proche)}</dd>` : ''}
+          </dl>
+          ${f ? `<div class="fiche-med">🩺 <b>${echapper(f.nom || 'Nom non indiqué')}</b>${age ? `, ${age}` : ''}<br>${echapper(f.resume || 'Aucune information médicale saisie.')}</div>`
+            : '<div class="fiche-med absente">🔒 Fiche médicale non partagée par la personne.</div>'}
+          ${a.termine ? '' : `<div class="ligne-boutons">
+            <button class="bouton petit ${a.vu ? 'secondaire' : ''}" data-vu="${a.id}">${a.vu ? 'Annuler la prise en charge' : '✔ Prise en charge'}</button>
+            ${a.la !== null ? `<a class="bouton petit secondaire" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${a.la},${a.lo}">🗺️ Itinéraire</a>` : ''}
+          </div>`}
+        </article>`;
+      }).join('') || '<p class="vide">Aucune alerte en cours.<br>Clique sur « Simuler une alerte » pour une démonstration, ou lance un SOS depuis l\'app.</p>';
+      majCarte();
+    }
+
+    function majCarte() {
+      const ids = new Set();
+      for (const a of alertes) {
+        if (a.la === null) continue;
+        ids.add(a.id);
+        const couleur = a.termine ? '#5b6b65' : a.vu ? '#0f7b5a' : '#d92d20';
+        const [icone, libelle] = TYPES[a.type] || TYPES.autre;
+        let m = marqueurs.get(a.id);
+        if (!m) {
+          m = L.circleMarker([a.la, a.lo], { radius: 11, color: '#fff', weight: 3, fillOpacity: 1 }).addTo(carte);
+          m.on('click', () => choisir(a.id, false));
+          marqueurs.set(a.id, m);
+        }
+        m.setLatLng([a.la, a.lo]).setStyle({ fillColor: couleur });
+        m.bindTooltip(`${icone} ${libelle}`);
+      }
+      for (const [id, m] of marqueurs) if (!ids.has(id)) { m.remove(); marqueurs.delete(id); }
+    }
+
+    function choisir(id, centrer = true) {
+      choisie = id;
+      const a = alertes.find((x) => x.id === id);
+      if (centrer && a && a.la !== null) carte.setView([a.la, a.lo], 14);
+      afficher([]);
+      document.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+
+    $('liste').addEventListener('click', async (e) => {
+      const vu = e.target.closest('[data-vu]');
+      if (vu) {
+        e.stopPropagation();
+        await appel('/api/admin/alertes/vu', { methode: 'POST', corps: { id: vu.dataset.vu } });
+        return charger(false);
+      }
+      if (e.target.closest('a')) return;
+      const carteAlerte = e.target.closest('[data-id]');
+      if (carteAlerte) choisir(carteAlerte.dataset.id);
+    });
+
+    $('simuler').addEventListener('click', async () => {
+      await appel('/api/admin/alertes/demo', { methode: 'POST' });
+      charger(false);
+    });
+    $('effacer').addEventListener('click', async () => {
+      const r = await appel('/api/admin/alertes/demo/effacer', { methode: 'POST' });
+      toast(`${r.effacees} alerte(s) de démo effacée(s).`);
+      charger(false);
+    });
+
+    if (jeton) demarrer().catch(sortir); else sortir();
+  </script>
+</body>
+</html>

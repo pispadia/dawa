@@ -11,7 +11,9 @@ import { chargerBase, publier, structuresBase, normaliserTel } from './structure
 import { routesAdmin, estAdmin, Fichier, JETON_ADMIN } from './admin.js';
 import { persistanceActive, restaurer, inserer } from './persistance.js';
 import { restaurerAudio, fichesAvecAudio, lireAudio, routesAudio } from './audio.js';
-import { creerSuivi, majSuivi, lireSuivi } from './suivi.js';
+import {
+  creerSuivi, majSuivi, lireSuivi, alertesPourSecours, marquerVu, creerAlerteDemo, effacerAlertesDemo,
+} from './suivi.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const dossierPublic = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -300,6 +302,11 @@ async function servirFichier(res, chemin) {
 const admin = {
   ...routesAdmin(db, lireCorps, (req) => lireTexte(req, 3_000_000)),
   ...routesAudio(db, (req) => lireTexte(req, 4_500_000)),
+  // Tableau de bord des secours (démonstration).
+  'GET /api/admin/alertes': () => alertesPourSecours(),
+  'POST /api/admin/alertes/vu': async (req) => marquerVu((await lireCorps(req)).id),
+  'POST /api/admin/alertes/demo': () => creerAlerteDemo(),
+  'POST /api/admin/alertes/demo/effacer': () => effacerAlertesDemo(),
 };
 
 // /audio/<fiche>-wo : enregistrement déposé par l'équipe.
