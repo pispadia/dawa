@@ -20,7 +20,7 @@ export class Fichier {
   constructor(contenu, type, nom) { Object.assign(this, { contenu, type, nom }); }
 }
 
-const SOURCES = ['appel', 'ministere', 'district', 'utilisateur', 'osm'];
+const SOURCES = ['appel', 'ministere', 'district', 'utilisateur', 'osm', 'structure'];
 
 // --- CSV (séparateur « ; » pour Excel en français) ---------------------------
 
@@ -70,21 +70,26 @@ function structuresAvecEtat(db) {
   });
 }
 
+// « Régional » se trouve aussi en tapant « regional ».
+const sansAccents = (s) => String(s).normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+
 function filtrer(liste, url) {
   const ville = url.searchParams.get('ville');
   const type = url.searchParams.get('type');
   const etat = url.searchParams.get('etat');
-  const q = (url.searchParams.get('q') || '').toLowerCase();
+  const q = sansAccents(url.searchParams.get('q') || '');
   return liste.filter((s) => (!ville || s.r === ville)
     && (!type || (type === 'poste' ? ['poste', 'case'].includes(s.t) : s.t === type))
     && (!etat || s.etat === etat || (etat === 'a_verifier' && s.etat !== 'verifie'))
-    && (!q || s.n.toLowerCase().includes(q)));
+    && (!q || sansAccents(s.n).includes(q)));
 }
 
-async function ajouterVerifie(db, { structure_id, tel, source, note }) {
+// Avec « siDifferent » : rien n'est ajouté si le numéro vérifié actuel est déjà celui-là.
+export async function ajouterVerifie(db, { structure_id, tel, source, note }, { siDifferent } = {}) {
   if (!structuresBase().some((s) => s.id === structure_id)) throw new ErreurMetier('Structure inconnue.');
   const n = normaliserTel(tel);
   if (!n) throw new ErreurMetier(`Numéro invalide : « ${tel} ». Format attendu : 77 123 45 67 ou 33 123 45 67.`);
+  if (siDifferent && siDifferent === n) return n;
   await inserer(db, 'numeros', {
     structure_id,
     tel: n,

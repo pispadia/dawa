@@ -92,6 +92,15 @@ Page : `/centre-secours`, avec le même jeton que l'espace équipe. C'est une **
 - « Prise en charge » n'est visible que sur le tableau de bord : la personne en alerte n'est jamais rassurée à tort.
 - « Simuler une alerte » crée des alertes fictives (marquées DÉMO) pour présenter le tableau sans téléphone.
 
+## Espace des structures de santé (démo)
+
+Page : `/espace-structure`. L'équipe crée un **code d'accès** pour une structure (espace équipe › *Accès structures*), après l'avoir appelée, et le dicte à la personne responsable. Le code n'est affiché qu'une fois ; il peut être désactivé à tout moment.
+
+Avec ce code, la structure :
+- voit les alertes Dawa en cours **à moins de 30 km**, avec la fiche médicale si la personne l'a partagée ;
+- signale **« Nous nous préparons à la recevoir »** : c'est visible sur le tableau de bord des secours, pas sur le téléphone de la personne ;
+- met à jour son **numéro** (publié comme vérifié, source « structure »), sa **garde 24 h/24** et ses **services** (urgences, maternité, bloc, ambulance, transfusion, pédiatrie, sérum antivenimeux). Ils s'affichent dans l'app et sur le tableau des secours.
+
 ## Enregistrer l'audio wolof des fiches
 
 Espace équipe › onglet **Audio wolof** (de préférence sur un téléphone Android avec Chrome). Pour chaque fiche, le texte français est affiché : une personne qui parle bien wolof le lit en le traduisant, puis réécoute et appuie sur « Publier ». 5 minutes au plus par fiche. L'enregistrement est sauvegardé dans Supabase (table `audio_fiches`) et joué dans l'app quand la langue WO est choisie. Sur un téléphone, il reste disponible hors ligne une fois écouté.

@@ -66,6 +66,7 @@
         <button role="tab" data-onglet="signalements" aria-selected="false">Signalements <span id="nb-sig" class="pastille orange cache"></span></button>
         <button role="tab" data-onglet="excel" aria-selected="false">Campagne d'appels</button>
         <button role="tab" data-onglet="audio" aria-selected="false">Audio wolof</button>
+        <button role="tab" data-onglet="acces" aria-selected="false">Accès structures</button>
       </div>
 
       <div data-panneau="structures">
@@ -152,6 +153,20 @@
         </div>
       </div>
 
+      <div data-panneau="acces" class="cache">
+        <div class="carte formulaire" style="max-width:640px;margin-bottom:12px">
+          <h2 style="margin:0">Donner un accès à une structure de santé</h2>
+          <p class="dci" style="margin:0">Après avoir appelé la structure, crée un code et dicte-le à la personne responsable (ICP, major, sage-femme…).
+            Avec ce code, sur <b>/espace-structure</b>, elle voit les alertes Dawa à moins de 30 km et met à jour son numéro, sa garde 24 h/24 et ses services.
+            Le code n'est affiché qu'une fois.</p>
+          <div><label for="acces-q">Structure</label><input id="acces-q" type="search" placeholder="Nom de la structure…"></div>
+          <div id="acces-choix" class="liste-pharmas"></div>
+          <div id="acces-resultat"></div>
+        </div>
+        <h2 style="font-size:1.05rem">Accès existants</h2>
+        <div id="acces-liste" class="liste-pharmas"></div>
+      </div>
+
       <div data-panneau="audio" class="cache">
         <p class="dci">Une personne qui parle bien wolof lit chaque fiche à voix haute, au calme, téléphone à 20 cm de la bouche.
           Le texte français est affiché pour l'aider. L'enregistrement est joué dans l'app quand la langue WO est choisie.
@@ -209,6 +224,7 @@
       if (nom === 'propositions') chargerPropositions();
       if (nom === 'signalements') chargerSignalements();
       if (nom === 'audio') chargerAudio();
+      if (nom === 'acces') chargerAcces();
     }
 
     async function demarrer() {
@@ -405,6 +421,50 @@
         : `<p class="erreur">${echapper(r.erreur)}</p>`;
       e.target.value = '';
       chargerStats();
+    });
+
+    // --- Accès des structures de santé ---------------------------------------
+    let minuteurAcces;
+    $('acces-q').addEventListener('input', () => {
+      clearTimeout(minuteurAcces);
+      minuteurAcces = setTimeout(async () => {
+        const q = $('acces-q').value.trim();
+        if (q.length < 3) { $('acces-choix').innerHTML = ''; return; }
+        const liste = await appel(`/api/admin/structures?${new URLSearchParams({ q, etat: '' })}`);
+        $('acces-choix').innerHTML = liste.slice(0, 8).map((s) => `<article class="carte ligne-structure" data-id="${s.id}">
+          <div class="tete"><b>${echapper(s.n || '(sans nom)')}</b> <span class="dci">${TYPES[s.t] || s.t} · ${echapper(s.r)}</span></div>
+          <form class="saisie-num" data-acces="${s.id}">
+            <input name="contact" placeholder="Personne contactée (nom, fonction)" maxlength="120">
+            <button class="bouton petit" type="submit">🔑 Créer un code</button>
+          </form></article>`).join('') || '<p class="vide">Aucune structure trouvée.</p>';
+      }, 250);
+    });
+    $('acces-choix').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        const r = await appel('/api/admin/acces', { methode: 'POST', corps: { structure_id: f.dataset.acces, contact: f.contact.value } });
+        $('acces-resultat').innerHTML = `<div class="carte" style="border:2px solid var(--vert)"><b>Code pour ${echapper(r.structure || '')} :</b>
+          <div style="font-size:1.8rem;font-weight:800;letter-spacing:3px;margin:6px 0">${echapper(r.code)}</div>
+          <span class="dci">Note-le ou dicte-le maintenant : il ne sera plus affiché. Adresse à donner : ${location.origin}/espace-structure</span></div>`;
+        $('acces-choix').innerHTML = '';
+        $('acces-q').value = '';
+        chargerAcces();
+      } catch (err) { toast(err.message); }
+    });
+    async function chargerAcces() {
+      const liste = await appel('/api/admin/acces');
+      $('acces-liste').innerHTML = liste.map((a) => `<article class="carte ligne-structure">
+        <div class="tete"><b>${echapper(a.structure)}</b> <span class="dci">${TYPES[a.type] || a.type || ''} · ${echapper(a.zone || '')} · créé le ${new Date(`${a.cree_le.replace(' ', 'T')}Z`).toLocaleDateString('fr-FR')}</span></div>
+        <div class="pharma-meta">${a.contact ? `<span>${echapper(a.contact)}</span>` : ''}<span class="pastille ${a.actif ? 'verte' : ''}">${a.actif ? 'Actif' : 'Désactivé'}</span></div>
+        ${a.actif ? `<div class="ligne-boutons"><button class="bouton petit danger" data-desactiver="${a.id}">Désactiver ce code</button></div>` : ''}
+      </article>`).join('') || '<p class="vide">Aucun accès créé pour le moment.</p>';
+    }
+    $('acces-liste').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-desactiver]');
+      if (!b || !confirm('Désactiver ce code ? La structure ne pourra plus se connecter avec.')) return;
+      await appel('/api/admin/acces/desactiver', { methode: 'POST', corps: { id: b.dataset.desactiver } });
+      chargerAcces();
     });
 
     // --- Audio wolof ----------------------------------------------------------

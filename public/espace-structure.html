@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dawa : espace des structures de santé</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <style>
+    .bandeau-demo { background: #fdf0e4; color: #8a4b00; text-align: center; font-size: .85rem; padding: 6px 12px; font-weight: 600; }
+    #carte { height: 320px; border-radius: 12px; border: 1px solid var(--bordure); }
+    .alerte { padding: 12px 14px; display: grid; gap: 6px; }
+    .alerte .tete { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+    .alerte .type { font-weight: 800; }
+    .fiche-med { background: #fdecea; color: #7a1a12; border-radius: 8px; padding: 6px 8px; font-size: .9rem; }
+    .fiche-med.absente { background: var(--surface-2); color: var(--texte-doux); }
+    .terminee { opacity: .55; }
+    .services { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+    .services label { display: flex; gap: 8px; align-items: center; font-weight: 500; }
+    .bloc { display: grid; gap: 12px; margin-bottom: 18px; }
+  </style>
+</head>
+<body>
+  <header class="entete">
+    <div class="conteneur">
+      <a class="logo" href="/"><span class="logo-pastille">✚</span> Dawa <span class="pastille">Structures</span></a>
+      <button class="bouton petit secondaire cache" id="deconnexion">Se déconnecter</button>
+    </div>
+  </header>
+  <div class="bandeau-demo">⚠️ Démonstration : les alertes affichées ici ne remplacent pas le 1515. La personne en alerte appelle d'abord les secours.</div>
+
+  <main class="conteneur" style="padding-block: 20px;">
+    <section id="ecran-connexion" class="cache">
+      <form id="form-connexion" class="carte formulaire" style="max-width:400px;margin:24px auto">
+        <h1 style="font-size:1.35rem">Espace des structures de santé</h1>
+        <p class="sous-titre" style="margin:0">Hôpitaux, centres, postes et cases de santé : voyez les alertes Dawa près de chez vous et tenez vos informations à jour.</p>
+        <div><label for="code">Code d'accès</label>
+          <input id="code" required autocomplete="one-time-code" placeholder="ABCD-1234" style="text-transform:uppercase;letter-spacing:2px">
+          <p class="dci" style="margin:4px 0 0">Le code est remis par l'équipe Dawa après un appel à votre structure.</p></div>
+        <p class="erreur" id="erreur-connexion"></p>
+        <button class="bouton" type="submit">Entrer</button>
+      </form>
+    </section>
+
+    <section id="ecran-app" class="cache">
+      <h1 id="nom-structure" style="font-size:1.4rem;margin-bottom:2px"></h1>
+      <p class="sous-titre" id="meta-structure" style="margin-top:0"></p>
+
+      <div class="bloc">
+        <h2 style="margin:0">🚨 Alertes à moins de <span id="rayon">30</span> km</h2>
+        <div id="carte"></div>
+        <div id="alertes" class="liste-pharmas"></div>
+      </div>
+
+      <form id="form-infos" class="carte formulaire bloc">
+        <h2 style="margin:0">🏥 Nos informations dans Dawa</h2>
+        <p class="dci" style="margin:0">Elles apparaissent dans l'app pour toute personne qui cherche une structure proche.</p>
+        <div><label for="tel">Numéro joignable en urgence</label>
+          <input id="tel" name="tel" inputmode="tel" placeholder="33 123 45 67 ou 77 123 45 67">
+          <p class="dci" id="etat-tel" style="margin:4px 0 0"></p></div>
+        <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" name="garde24h"> Ouvert 24 h/24 (garde de nuit et week-end)</label>
+        <div><label>Services disponibles</label><div class="services" id="services"></div></div>
+        <button class="bouton" type="submit" style="justify-self:start">Enregistrer et publier</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script type="module">
+    import { api, echapper, toast } from '/commun.js';
+
+    const $ = (id) => document.getElementById(id);
+    const TYPES = {
+      accouchement: ['🤱', 'Accouchement'], accident: ['🚗', 'Accident'], malaise: ['😵', 'Malaise / évanouissement'],
+      saignement: ['🩸', 'Saignement grave'], morsure: ['🐍', 'Morsure de serpent'], brulure: ['🔥', 'Brûlure'],
+      enfant: ['👶', 'Enfant malade'], autre: ['❗', 'Autre urgence'],
+    };
+    const SERVICES = {
+      urgences: 'Service des urgences', maternite: 'Maternité / accouchements', bloc: 'Bloc opératoire',
+      ambulance: 'Ambulance', transfusion: 'Transfusion sanguine', pediatrie: 'Pédiatrie', antivenin: 'Sérum antivenimeux',
+    };
+    const LIBELLES = { hopital: 'Hôpital', centre: 'Centre de santé', maternite: 'Maternité', poste: 'Poste de santé', case: 'Case de santé', clinique: 'Clinique' };
+
+    let jeton = null;
+    try { jeton = localStorage.getItem('dawa.structure'); } catch {}
+    let carte = null;
+    let marqueurs = [];
+    let minuteur = null;
+    let dejaVues = null;
+    let formulaireRempli = false;
+
+    const appel = (chemin, options = {}) => api(chemin, { ...options, jeton }).catch((e) => {
+      if (e.statut === 401) sortir();
+      throw e;
+    });
+
+    function sortir() {
+      jeton = null;
+      clearInterval(minuteur);
+      try { localStorage.removeItem('dawa.structure'); } catch {}
+      $('ecran-app').classList.add('cache');
+      $('deconnexion').classList.add('cache');
+      $('ecran-connexion').classList.remove('cache');
+    }
+    $('deconnexion').addEventListener('click', sortir);
+
+    $('form-connexion').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      $('erreur-connexion').textContent = '';
+      try {
+        const r = await api('/api/structure/connexion', { methode: 'POST', corps: { code: $('code').value } });
+        jeton = r.jeton;
+        try { localStorage.setItem('dawa.structure', jeton); } catch {}
+        demarrer();
+      } catch (err) { $('erreur-connexion').textContent = err.message; }
+    });
+
+    const duree = (ms) => {
+      const s = Math.max(0, Math.round(ms / 1000));
+      if (s < 60) return `${s} s`;
+      const m = Math.round(s / 60);
+      return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+    };
+
+    async function demarrer() {
+      $('ecran-connexion').classList.add('cache');
+      $('ecran-app').classList.remove('cache');
+      $('deconnexion').classList.remove('cache');
+      formulaireRempli = false;
+      dejaVues = null;
+      await charger();
+      clearInterval(minuteur);
+      minuteur = setInterval(charger, 10000);
+    }
+
+    async function charger() {
+      let d;
+      try { d = await appel('/api/structure/moi'); } catch { return; }
+      const s = d.structure;
+      $('nom-structure').textContent = s.nom || LIBELLES[s.type];
+      $('meta-structure').textContent = `${LIBELLES[s.type] || s.type} · zone de ${s.zone}`;
+      $('rayon').textContent = d.rayon_km;
+
+      if (!formulaireRempli) {
+        const f = $('form-infos');
+        f.tel.value = s.tel || '';
+        f.garde24h.checked = d.infos.garde24h;
+        $('services').innerHTML = d.services_possibles.map((k) => `<label><input type="checkbox" name="services" value="${k}" ${d.infos.services.includes(k) ? 'checked' : ''}> ${SERVICES[k] || k}</label>`).join('');
+        formulaireRempli = true;
+      }
+      $('etat-tel').textContent = s.tel_verifie_le
+        ? `✔ Numéro vérifié le ${new Date(`${s.tel_verifie_le.replace(' ', 'T')}Z`).toLocaleDateString('fr-FR')}`
+        : s.tel ? 'Numéro venu d\'OpenStreetMap, pas encore confirmé : enregistrez-le pour le confirmer.' : 'Aucun numéro : sans lui, personne ne peut vous prévenir.';
+
+      const nouvelles = dejaVues ? d.alertes.filter((a) => !dejaVues.has(a.id) && !a.termine) : [];
+      if (nouvelles.length) { toast(`🚨 Nouvelle alerte à ${nouvelles[0].km} km`); if (navigator.vibrate) navigator.vibrate(300); }
+      dejaVues = new Set(d.alertes.map((a) => a.id));
+
+      const maintenant = Date.now();
+      $('alertes').innerHTML = d.alertes.map((a) => {
+        const [icone, libelle] = TYPES[a.type] || TYPES.autre;
+        const f = a.fiche;
+        const age = f?.annee ? `${new Date().getFullYear() - Number(f.annee)} ans` : '';
+        return `<article class="carte alerte ${a.termine ? 'terminee' : ''}">
+          <div class="tete"><span class="type">${icone} ${libelle}</span>
+            <span>${a.demo ? '<span class="pastille orange">DÉMO</span> ' : ''}<b>${a.km} km</b> · il y a ${duree(maintenant - a.cree)}${a.termine ? ' · <span class="pastille">Terminée</span>' : ''}</span></div>
+          <span class="dci">Position mise à jour il y a ${duree(maintenant - a.maj)}${a.precision ? ` (± ${a.precision} m)` : ''}</span>
+          ${f ? `<div class="fiche-med">🩺 <b>${echapper(f.nom || 'Nom non indiqué')}</b>${age ? `, ${age}` : ''}<br>${echapper(f.resume || 'Aucune information médicale saisie.')}</div>`
+            : '<div class="fiche-med absente">🔒 Fiche médicale non partagée par la personne.</div>'}
+          ${a.termine ? '' : `<div class="ligne-boutons">
+            <button class="bouton petit ${a.prepare ? 'secondaire' : ''}" data-prepare="${a.id}">${a.prepare ? 'Annuler : nous ne nous préparons plus' : '🏥 Nous nous préparons à la recevoir'}</button>
+            <a class="bouton petit secondaire" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${a.la},${a.lo}">🗺️ Itinéraire</a>
+          </div>`}
+        </article>`;
+      }).join('') || `<p class="vide">Aucune alerte Dawa en cours à moins de ${d.rayon_km} km.</p>`;
+
+      if (window.L) {
+        if (!carte) {
+          carte = L.map('carte').setView([s.la, s.lo], 10);
+          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(carte);
+          L.marker([s.la, s.lo]).addTo(carte).bindTooltip('Votre structure');
+          L.circle([s.la, s.lo], { radius: d.rayon_km * 1000, color: '#0f7b5a', weight: 1, fillOpacity: 0.03 }).addTo(carte);
+        }
+        marqueurs.forEach((m) => m.remove());
+        marqueurs = d.alertes.map((a) => L.circleMarker([a.la, a.lo], {
+          radius: 10, color: '#fff', weight: 3, fillOpacity: 1, fillColor: a.termine ? '#5b6b65' : '#d92d20',
+        }).addTo(carte).bindTooltip(`${(TYPES[a.type] || TYPES.autre).join(' ')} · ${a.km} km`));
+      }
+    }
+
+    $('alertes').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-prepare]');
+      if (!b) return;
+      const r = await appel('/api/structure/alertes/preparation', { methode: 'POST', corps: { id: b.dataset.prepare } });
+      toast(r.prepare ? 'Les secours voient que vous vous préparez.' : 'Préparation annulée.');
+      charger();
+    });
+
+    $('form-infos').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        await appel('/api/structure/infos', { methode: 'POST', corps: {
+          tel: f.tel.value, garde24h: f.garde24h.checked,
+          services: [...f.querySelectorAll('[name=services]:checked')].map((x) => x.value),
+        } });
+        toast('Informations enregistrées et publiées dans Dawa.');
+        charger();
+      } catch (err) { toast(err.message); }
+    });
+
+    if (jeton) demarrer().catch(sortir); else sortir();
+  </script>
+</body>
+</html>

@@ -14,6 +14,7 @@ import { restaurerAudio, fichesAvecAudio, lireAudio, routesAudio } from './audio
 import {
   creerSuivi, majSuivi, lireSuivi, alertesPourSecours, marquerVu, creerAlerteDemo, effacerAlertesDemo,
 } from './suivi.js';
+import { routesStructure, structureConnectee } from './espace-structure.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const dossierPublic = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -87,6 +88,7 @@ const LIMITES = {
   'POST /api/signalements': [10, HEURE],
   'POST /api/reservations': [10, HEURE],
   'POST /api/connexion': [10, 15 * 60 * 1000],
+  'POST /api/structure/connexion': [10, 15 * 60 * 1000],
   admin_echec: [10, 15 * 60 * 1000],
 };
 const compteurs = new Map(); // "cle|ip" -> horodatages des derniers envois
@@ -298,8 +300,12 @@ async function servirFichier(res, chemin) {
   }
 }
 
+const espaceStructure = routesStructure(db, lireCorps);
+Object.assign(publiques, espaceStructure.publiques);
+
 // L'import CSV et les enregistrements audio dépassent la limite des requêtes JSON.
 const admin = {
+  ...espaceStructure.admin,
   ...routesAdmin(db, lireCorps, (req) => lireTexte(req, 3_000_000)),
   ...routesAudio(db, (req) => lireTexte(req, 4_500_000)),
   // Tableau de bord des secours (démonstration).
@@ -345,6 +351,11 @@ const serveur = http.createServer(async (req, res) => {
       const id = pharmacieConnectee(req);
       if (!id) return json(res, 401, { erreur: 'Connecte-toi d\'abord.' });
       return json(res, 200, await privees[cle](id, req, url));
+    }
+    if (espaceStructure.privees[cle]) {
+      const sid = structureConnectee(db, req);
+      if (!sid) return json(res, 401, { erreur: "Connecte-toi avec le code d'accès de la structure." });
+      return json(res, 200, await espaceStructure.privees[cle](sid, req, url));
     }
     if (admin[cle]) {
       if (!estAdmin(req)) {

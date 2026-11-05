@@ -110,6 +110,15 @@ const nomStructure = (s) => s.n || `${t(`ty_${s.t}`)} (${t('sans_nom')})`;
 const lienItineraire = (s) => `https://www.google.com/maps/dir/?api=1&destination=${s.la},${s.lo}`;
 const lienTel = (n) => `tel:${String(n).replace(/[^\d+]/g, '')}`;
 
+// Garde 24 h/24 et services, déclarés par la structure dans son espace Dawa.
+const ICONES_SERVICES = { urgences: '🚑', maternite: '🤱', bloc: '⚕️', ambulance: '🚐', transfusion: '🩸', pediatrie: '👶', antivenin: '🐍' };
+function badgesServices(s) {
+  const morceaux = [];
+  if (s.g) morceaux.push(`<span class="pastille bleue">🕐 ${t('garde24')}</span>`);
+  for (const k of s.sv || []) if (ICONES_SERVICES[k]) morceaux.push(`<span class="pastille">${ICONES_SERVICES[k]} ${t(`sv_${k}`)}</span>`);
+  return morceaux.join('');
+}
+
 // Badge du numéro : vérifié par l'équipe (avec la date) ou encore à vérifier (numéro venu d'OSM).
 function badgeNumero(s) {
   if (!s.tel) return '';
@@ -286,7 +295,7 @@ function carteStructureAlerte(s, texte) {
   return `
     <div class="structure-alerte">
       <div><b>${echapper(nomStructure(s))}</b> <span class="pastille">${t(`ty_${s.t}`)}</span><br>
-        <span class="aide-petite">${formatDistance(s.km)}${s.v ? ` · ${echapper(s.v)}` : ''}${s.tel ? ` · ${echapper(s.tel)}` : ` · ${t('pas_de_numero')}`}</span> ${badgeNumero(s)}</div>
+        <span class="aide-petite">${formatDistance(s.km)}${s.v ? ` · ${echapper(s.v)}` : ''}${s.tel ? ` · ${echapper(s.tel)}` : ` · ${t('pas_de_numero')}`}</span> ${badgeNumero(s)}${badgesServices(s)}</div>
       <div class="ligne-boutons">
         ${s.tel ? `<a class="bouton" href="${lienTel(s.tel)}">📞 ${t('appeler')}</a>
         <a class="bouton secondaire" href="${echapper(lienSms([s.tel], texte))}">💬 ${t('sms')}</a>` : ''}
@@ -506,7 +515,7 @@ async function afficherCarte(liste) {
     const tel = s.tel ? `<a href="${lienTel(s.tel)}">📞 ${t('appeler')}</a> · ` : '';
     L.circleMarker([s.la, s.lo], { radius: 8, color: '#fff', weight: 2, fillColor: COULEURS_TYPES[s.t] || '#555', fillOpacity: 0.95 })
       .addTo(carteLeaflet)
-      .bindPopup(`<b>${echapper(nomStructure(s))}</b><br>${t(`ty_${s.t}`)} · ${formatDistance(s.km)}<br>${s.tel ? `${badgeNumero(s)}<br>` : ''}${tel}<a href="#guide/${s.id}">🧭 ${t('guider')}</a>`);
+      .bindPopup(`<b>${echapper(nomStructure(s))}</b><br>${t(`ty_${s.t}`)} · ${formatDistance(s.km)}<br>${s.tel ? `${badgeNumero(s)}<br>` : ''}${badgesServices(s) ? `${badgesServices(s)}<br>` : ''}${tel}<a href="#guide/${s.id}">🧭 ${t('guider')}</a>`);
     points.push([s.la, s.lo]);
   }
   // On cadre sur les 5 plus proches pour rester lisible.
@@ -546,7 +555,7 @@ function vueProche() {
         <div class="structure-tete">
           <div>
             <div class="structure-nom">${echapper(nomStructure(s))}</div>
-            <div class="pharma-meta"><span class="pastille">${t(`ty_${s.t}`)}</span>${s.v ? `<span>${echapper(s.v)}</span>` : ''}${s.tel ? `<span>${echapper(s.tel)}</span>` : ''}${badgeNumero(s)}</div>
+            <div class="pharma-meta"><span class="pastille">${t(`ty_${s.t}`)}</span>${s.v ? `<span>${echapper(s.v)}</span>` : ''}${s.tel ? `<span>${echapper(s.tel)}</span>` : ''}${badgeNumero(s)}${badgesServices(s)}</div>
           </div>
           <div class="structure-dist">${formatDistance(s.km)}</div>
         </div>

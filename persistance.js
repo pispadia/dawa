@@ -13,6 +13,8 @@ const COLONNES = {
   numeros: ['id', 'structure_id', 'tel', 'statut', 'source', 'note', 'cree_le', 'verifie_le'],
   signalements: ['id', 'structure_id', 'nom', 'message', 'traite', 'cree_le'],
   structures_ajoutees: ['id', 'nom', 'type', 'la', 'lo', 'source', 'actif', 'cree_le'],
+  acces_structures: ['id', 'structure_id', 'code_hash', 'contact', 'actif', 'cree_le'],
+  infos_structures: ['id', 'structure_id', 'garde24h', 'services', 'maj'],
 };
 
 // Même format que datetime('now') de SQLite : « 2026-10-26 09:15:00 » (UTC).
@@ -41,7 +43,7 @@ function insererLocal(db, table, ligne) {
     .run(...cols.map((c) => ligne[c]));
 }
 
-// Remplace le contenu local des trois tables par celui de Supabase.
+// Remplace le contenu local des tables de l'équipe par celui de Supabase.
 export async function restaurer(db) {
   if (!persistanceActive) return null;
   const bilan = {};

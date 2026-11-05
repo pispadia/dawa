@@ -130,6 +130,11 @@
       return mieux;
     }
     const km = (x) => (x < 1 ? `${Math.round(x * 1000)} m` : `${x.toFixed(1)} km`);
+    const SERVICES = { urgences: 'urgences', maternite: 'maternité', bloc: 'bloc', ambulance: 'ambulance', transfusion: 'transfusion', pediatrie: 'pédiatrie', antivenin: 'sérum antivenimeux' };
+    const infosStructure = (s) => {
+      const m = [s.g ? '24 h/24' : '', ...(s.sv || []).map((k) => SERVICES[k] || k)].filter(Boolean);
+      return m.length ? `<br><span class="dci">${m.join(' · ')}</span>` : '';
+    };
     const etatTel = (s) => (s.ok ? '<span class="pastille verte">✔ vérifié</span>' : '<span class="pastille orange">à vérifier</span>');
 
     async function demarrer() {
@@ -175,10 +180,11 @@
           <dl>
             <dt>Lancée</dt><dd>il y a ${duree(maintenant - a.cree)}</dd>
             <dt>Position</dt><dd>${a.la === null ? 'pas encore reçue' : `${a.la.toFixed(5)}, ${a.lo.toFixed(5)}${a.precision ? ` (± ${a.precision} m)` : ''}<br>mise à jour il y a ${duree(maintenant - a.maj)}`}</dd>
-            ${proche ? `<dt>Plus proche</dt><dd>${echapper(proche.n || LIBELLES[proche.t])} (${LIBELLES[proche.t]}), ${km(proche.km)}</dd>` : ''}
+            ${proche ? `<dt>Plus proche</dt><dd>${echapper(proche.n || LIBELLES[proche.t])} (${LIBELLES[proche.t]}), ${km(proche.km)}${infosStructure(proche)}</dd>` : ''}
             ${joignable && joignable.id !== proche?.id ? `<dt>Joignable</dt><dd>${echapper(joignable.n || LIBELLES[joignable.t])}, ${km(joignable.km)} · <a href="tel:${joignable.tel}">${echapper(joignable.tel)}</a> ${etatTel(joignable)}</dd>` : ''}
             ${joignable && joignable.id === proche?.id ? `<dt>Téléphone</dt><dd><a href="tel:${proche.tel}">${echapper(proche.tel)}</a> ${etatTel(proche)}</dd>` : ''}
           </dl>
+          ${(a.preparations || []).length ? `<div class="pastille verte" style="justify-self:start">🏥 ${a.preparations.map((p) => echapper(p.nom)).join(', ')} se prépare${a.preparations.length > 1 ? 'nt' : ''} à recevoir la personne</div>` : ''}
           ${f ? `<div class="fiche-med">🩺 <b>${echapper(f.nom || 'Nom non indiqué')}</b>${age ? `, ${age}` : ''}<br>${echapper(f.resume || 'Aucune information médicale saisie.')}</div>`
             : '<div class="fiche-med absente">🔒 Fiche médicale non partagée par la personne.</div>'}
           ${a.termine ? '' : `<div class="ligne-boutons">

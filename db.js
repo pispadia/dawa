@@ -145,6 +145,21 @@ CREATE TABLE IF NOT EXISTS structures_ajoutees (
   actif INTEGER NOT NULL DEFAULT 1,
   cree_le TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS acces_structures (
+  id INTEGER PRIMARY KEY,
+  structure_id TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  contact TEXT,
+  actif INTEGER NOT NULL DEFAULT 1,
+  cree_le TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS infos_structures (
+  id INTEGER PRIMARY KEY,
+  structure_id TEXT NOT NULL UNIQUE,
+  garde24h INTEGER NOT NULL DEFAULT 0,
+  services TEXT NOT NULL DEFAULT '',
+  maj TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS recherches (
   id INTEGER PRIMARY KEY,
   terme TEXT NOT NULL,

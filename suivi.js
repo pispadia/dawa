@@ -52,6 +52,37 @@ export function creerSuivi(corps, { demo = false } = {}) {
 
 // --- Tableau de bord des secours (démo : réservé à l'équipe, pas encore relié au SAMU) ---------
 
+function distanceKm(la1, lo1, la2, lo2) {
+  const r = (d) => (d * Math.PI) / 180;
+  const a = Math.sin(r(la2 - la1) / 2) ** 2 + Math.cos(r(la1)) * Math.cos(r(la2)) * Math.sin(r(lo2 - lo1) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(a));
+}
+
+const preparationsVisibles = (s) => [...(s.preparations ?? new Map()).values()];
+
+// Pour l'espace d'une structure : alertes en cours dans un rayon donné, la plus proche d'abord.
+export function alertesProches(la, lo, rayonKm, structureId) {
+  const t = Date.now();
+  return [...suivis.entries()]
+    .filter(([, s]) => t <= s.expire && s.la !== undefined)
+    .map(([id, s]) => ({
+      id, type: s.type, la: s.la, lo: s.lo, precision: s.precision ?? null, cree: s.cree, maj: s.maj,
+      termine: s.termine, fiche: s.fiche, demo: s.demo, km: Math.round(distanceKm(la, lo, s.la, s.lo) * 10) / 10,
+      prepare: s.preparations?.has(structureId) ?? false,
+    }))
+    .filter((a) => a.km <= rayonKm)
+    .sort((a, b) => a.termine - b.termine || a.km - b.km);
+}
+
+// Une structure signale qu'elle se prépare à recevoir la personne (visible des secours, pas de la personne).
+export function marquerPreparation(id, structureId, nom) {
+  const s = trouver(id);
+  s.preparations ??= new Map();
+  if (s.preparations.has(structureId)) s.preparations.delete(structureId);
+  else s.preparations.set(structureId, { nom, quand: Date.now() });
+  return { ok: true, prepare: s.preparations.has(structureId) };
+}
+
 export function alertesPourSecours() {
   const t = Date.now();
   return [...suivis.entries()]
@@ -59,6 +90,7 @@ export function alertesPourSecours() {
     .map(([id, s]) => ({
       id, type: s.type, la: s.la ?? null, lo: s.lo ?? null, precision: s.precision ?? null,
       cree: s.cree, maj: s.maj, termine: s.termine, fiche: s.fiche, demo: s.demo, vu: s.vu,
+      preparations: preparationsVisibles(s),
     }))
     .sort((a, b) => b.cree - a.cree);
 }

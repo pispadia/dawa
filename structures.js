@@ -83,10 +83,15 @@ export function telFinal(s, { verifies, rejetes }) {
 export function publier(db) {
   chargerAjoutees(db);
   const etat = etatNumeros(db);
+  const infos = new Map(db.prepare('SELECT structure_id, garde24h, services FROM infos_structures').all().map((r) => [r.structure_id, r]));
   publiees = structuresBase().map((s) => {
     const { tel, ok, le } = telFinal(s, etat);
     const sortie = { ...s, tel };
     if (ok) Object.assign(sortie, { ok: 1, vl: le });
+    // Garde 24 h/24 et services déclarés par la structure dans son espace.
+    const info = infos.get(s.id);
+    if (info?.garde24h) sortie.g = 1;
+    if (info?.services) sortie.sv = info.services.split(',');
     return sortie;
   });
   writeFileSync(fichierPublic, JSON.stringify({ source: base.source, mis_a_jour: base.mis_a_jour, structures: publiees }));
