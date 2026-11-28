@@ -2,6 +2,7 @@
 // Tout marche hors connexion sauf l'envoi des signalements.
 import { t, tFr, changerLangue, langueActuelle } from './i18n.js';
 import { FICHES, FICHE_PAR_URGENCE } from './secours.js';
+import { FICHES_EN } from './secours-en.js';
 import { echapper, toast, demanderTexte } from './commun.js';
 import { VILLES } from './villes.js';
 import { illustration } from './illustrations.js';
@@ -283,7 +284,7 @@ function vueAlerte() {
 
     ${ficheGeste ? `
       <a class="carte etape" href="#secours/${ficheGeste.id}" style="text-decoration:none;color:inherit">
-        <h2><span class="mini-illu">${illustration(ficheGeste.id, ficheGeste.icone)}</span>${t('gestes')} :${echapper(ficheGeste.titre[langueActuelle()] || ficheGeste.titre.fr)} →</h2>
+        <h2><span class="mini-illu">${illustration(ficheGeste.id, ficheGeste.icone)}</span>${t('gestes')} :${echapper(contenuFiche(ficheGeste).titre)} →</h2>
       </a>` : ''}
 
     ${blocFicheSecours()}
@@ -608,14 +609,22 @@ async function signaler(id) {
 
 // --- Premiers secours ----------------------------------------------------------
 
-function vueSecours() {
+// Texte d'une fiche dans la langue choisie : anglais complet ; wolof et pulaar pour le titre seulement
+// (le corps reste en français en attendant une traduction relue).
+function contenuFiche(f) {
   const l = langueActuelle();
+  const en = l === 'en' ? FICHES_EN[f.id] : null;
+  if (en) return { titre: en.titre, faire: en.faire, eviter: en.eviter, danger: en.danger, lang: 'en-GB' };
+  return { titre: f.titre[l] || f.titre.fr, faire: f.faire, eviter: f.eviter, danger: f.danger, lang: 'fr-FR' };
+}
+
+function vueSecours() {
   return `
     <h1>${t('secours_titre')}</h1>
     <p class="sous-titre">${t('secours_aide')}</p>
     <p class="avertissement">⚠️ ${t('a_valider')}</p>
     <div class="liste-fiches">${FICHES.map((f) => `
-      <a class="carte-fiche" href="#secours/${f.id}">${illustration(f.id, f.icone)}${echapper(f.titre[l] || f.titre.fr)}</a>`).join('')}
+      <a class="carte-fiche" href="#secours/${f.id}">${illustration(f.id, f.icone)}${echapper(contenuFiche(f).titre)}</a>`).join('')}
     </div>`;
 }
 
@@ -623,18 +632,19 @@ function vueFicheSecours(id) {
   const f = FICHES.find((x) => x.id === id);
   if (!f) return vueSecours();
   const l = langueActuelle();
+  const c = contenuFiche(f);
   const info = NUMEROS.find((x) => x.n === f.numero);
   return `
     <a class="bouton petit secondaire" href="#secours">← ${t('retour')}</a>
-    <h1 style="margin-top:14px">${f.icone} ${echapper(f.titre[l] || f.titre.fr)}</h1>
+    <h1 style="margin-top:14px">${f.icone} ${echapper(c.titre)}</h1>
     <a class="bouton enorme sos" href="${lienTel(f.numero)}">${info.icone} ${t('appelle_dabord', { n: f.numero })}</a>
     <div class="ligne-boutons" style="margin-top:10px">
       <button class="bouton secondaire" data-action="ecouter" data-id="${f.id}">🔊 ${t('ecouter')}</button>
     </div>
     ${l === 'wo' ? `<p class="aide-petite" style="margin-top:8px">${t(audiosWolof.includes(f.id) ? 'audio_wolof' : 'audio_wolof_bientot')}</p>` : ''}
-    <section class="carte bloc"><h2>✅ ${t('a_faire')}</h2><ol class="etapes">${f.faire.map((x) => `<li><span>${echapper(x)}</span></li>`).join('')}</ol></section>
-    <section class="carte bloc"><h2>🚫 ${t('a_eviter')}</h2><ul class="liste-eviter">${f.eviter.map((x) => `<li>${echapper(x)}</li>`).join('')}</ul></section>
-    ${f.danger ? `<section class="carte bloc"><h2>⚠️ ${t('danger')}</h2><ul class="liste-danger">${f.danger.map((x) => `<li>${echapper(x)}</li>`).join('')}</ul></section>` : ''}
+    <section class="carte bloc"><h2>✅ ${t('a_faire')}</h2><ol class="etapes">${c.faire.map((x) => `<li><span>${echapper(x)}</span></li>`).join('')}</ol></section>
+    <section class="carte bloc"><h2>🚫 ${t('a_eviter')}</h2><ul class="liste-eviter">${c.eviter.map((x) => `<li>${echapper(x)}</li>`).join('')}</ul></section>
+    ${c.danger ? `<section class="carte bloc"><h2>⚠️ ${t('danger')}</h2><ul class="liste-danger">${c.danger.map((x) => `<li>${echapper(x)}</li>`).join('')}</ul></section>` : ''}
     <p class="avertissement" style="margin-top:16px">⚠️ ${t('a_valider')}</p>`;
 }
 
@@ -657,9 +667,12 @@ function ecouter(id, bouton) {
   const finir = () => { lectureEnCours = null; bouton.textContent = `🔊 ${t('ecouter')}`; };
   const lireTexteFrancais = () => {
     if (!('speechSynthesis' in window)) return finir();
-    const texte = [f.titre.fr, ...f.faire, t('a_eviter'), ...f.eviter, ...(f.danger || [])].join('. ');
+    // Anglais : lu en anglais ; autres langues : le texte français (seul corps complet disponible).
+    const c = langueActuelle() === 'en' ? contenuFiche(f) : { ...f, titre: f.titre.fr, lang: 'fr-FR' };
+    const aEviter = c.lang === 'en-GB' ? t('a_eviter') : tFr('a_eviter');
+    const texte = [c.titre, ...c.faire, aEviter, ...c.eviter, ...(c.danger || [])].join('. ');
     const u = new SpeechSynthesisUtterance(texte);
-    u.lang = 'fr-FR';
+    u.lang = c.lang;
     u.rate = 0.95;
     u.onend = finir;
     u.onerror = finir;
