@@ -9,7 +9,7 @@ import { rechercher, chercherMedicaments, reserver, enregistrerVente, ErreurMeti
 import { repondre } from './bot.js';
 import { chargerBase, publier, structuresBase, normaliserTel } from './structures.js';
 import { routesAdmin, estAdmin, Fichier, JETON_ADMIN } from './admin.js';
-import { persistanceActive, restaurer, inserer } from './persistance.js';
+import { persistanceActive, restaurer, inserer, requete } from './persistance.js';
 import { restaurerAudio, fichesAvecAudio, lireAudio, routesAudio } from './audio.js';
 import {
   creerSuivi, majSuivi, lireSuivi, alertesPourSecours, marquerVu, creerAlerteDemo, effacerAlertesDemo,
@@ -21,10 +21,34 @@ const dossierPublic = path.join(path.dirname(fileURLToPath(import.meta.url)), 'p
 const db = ouvrirDb();
 chargerBase();
 // Le disque de Render repart à zéro à chaque déploiement : on recharge d'abord les données de l'équipe.
-if (persistanceActive) {
+// Si Supabase est injoignable (projet en pause, panne réseau), le serveur démarre quand même avec les
+// données OpenStreetMap, puis réessaie toutes les 5 minutes : l'appli ne doit jamais tomber pour ça.
+async function restaurerDepuisSupabase() {
   const bilan = await restaurer(db);
   console.log(`Données de l'équipe restaurées depuis Supabase : ${JSON.stringify(bilan)}`);
   console.log(`Audios wolof restaurés : ${await restaurerAudio(db)}`);
+}
+if (persistanceActive) {
+  try {
+    await restaurerDepuisSupabase();
+  } catch (e) {
+    console.error(`Supabase injoignable au démarrage, nouvel essai dans 5 min : ${e.cause?.code ?? e.message}`);
+    const essai = setInterval(async () => {
+      try {
+        await restaurerDepuisSupabase();
+        publier(db);
+        clearInterval(essai);
+      } catch (err) {
+        console.error(`Supabase toujours injoignable : ${err.cause?.code ?? err.message}`);
+      }
+    }, 5 * 60 * 1000);
+  }
+  // Supabase met en pause les projets gratuits après 7 jours sans activité :
+  // une petite lecture au démarrage puis toutes les 12 h suffit à le garder actif.
+  const garderActif = () => requete('numeros?select=id&limit=1')
+    .catch((e) => console.error(`Lecture anti-pause Supabase échouée : ${e.cause?.code ?? e.message}`));
+  garderActif();
+  setInterval(garderActif, 12 * 60 * 60 * 1000).unref();
 } else {
   await restaurerAudio(db);
   console.log('Supabase non configuré : numéros et signalements restent sur le disque local.');
