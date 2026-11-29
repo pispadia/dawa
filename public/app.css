@@ -232,3 +232,4 @@ textarea {
 
 .case-partage { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .case-partage input { margin-top: 4px; width: 20px; height: 20px; flex: none; }
+.sms-tous-ok { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--vert-clair, #e3f4ec); color: var(--vert, #0f7b5a); font-weight: 700; }

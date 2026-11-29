@@ -128,6 +128,21 @@ function badgeNumero(s) {
   return `<span class="pastille verte">✔ ${date ? t('verifie_le', { date }) : t('verifie')}</span>`;
 }
 
+// SMS aux proches : un message par personne, l'un après l'autre. Un seul SMS à plusieurs numéros
+// ne marche pas sur beaucoup de téléphones (Samsung notamment) ou part en MMS de groupe, qui demande internet.
+const smsDejaEnvoye = (tel) => Boolean(alerte?.smsEnvoyes?.includes(tel));
+
+function boutonSmsSuivant(contacts, texte) {
+  const restants = contacts.filter((c) => !smsDejaEnvoye(c.tel));
+  if (!restants.length) return `<p class="sms-tous-ok">✔ ${t('sms_tous_envoyes')}</p>`;
+  const suivant = restants[0];
+  const rang = contacts.length - restants.length + 1;
+  const libelle = contacts.length === 1 || rang === 1
+    ? `${t('envoyer_tous')}${contacts.length > 1 ? ` (${contacts.length})` : ''}`
+    : t('sms_suivant', { nom: suivant.nom || suivant.tel, k: rang, n: contacts.length });
+  return `<a class="bouton enorme" href="${echapper(lienSms([suivant.tel], texte))}" data-sms-tel="${echapper(suivant.tel)}">💬 ${echapper(libelle)}</a>`;
+}
+
 function lienSms(numeros, texte) {
   const sep = /iPhone|iPad|iPod/.test(navigator.userAgent) ? '&' : '?';
   return `sms:${numeros.map((n) => n.replace(/[^\d+]/g, '')).join(',')}${sep}body=${encodeURIComponent(texte)}`;
@@ -260,13 +275,13 @@ function vueAlerte() {
     <section class="carte etape">
       <h2><span class="num">2</span>${t('etape_proches')}</h2>
       ${contacts.length ? `
-        <a class="bouton enorme" href="${echapper(lienSms(contacts.map((c) => c.tel), texte))}">💬 ${t('envoyer_tous')} (${contacts.length})</a>
+        ${boutonSmsSuivant(contacts, texte)}
         <div class="contacts-alerte">${contacts.map((c) => `
           <div class="contact-alerte">
-            <a class="bouton petit secondaire" href="${echapper(lienSms([c.tel], texte))}">💬 ${echapper(c.nom || c.tel)}</a>
+            <a class="bouton petit secondaire" href="${echapper(lienSms([c.tel], texte))}" data-sms-tel="${echapper(c.tel)}">${smsDejaEnvoye(c.tel) ? '✔' : '💬'} ${echapper(c.nom || c.tel)}</a>
             <a class="bouton petit secondaire" href="${lienTel(c.tel)}" aria-label="${t('appeler')} ${echapper(c.nom)}">📞 ${t('appeler')}</a>
           </div>`).join('')}</div>
-        <p class="aide-petite">${t('sms_appuie')}</p>`
+        <p class="aide-petite">${t(contacts.length > 1 ? 'sms_un_par_un' : 'sms_appuie')}</p>`
       : `<p style="margin:0">${t('aucun_proche')}</p><a class="bouton secondaire" href="#fiche">${t('ajouter_proches')}</a>`}
       ${alerte.suivi ? `<p class="suivi-actif">🔴 ${t('suivi_actif')}</p>` : ''}
     </section>
@@ -812,6 +827,19 @@ window.addEventListener('hashchange', () => {
   window.scrollTo(0, 0);
   if (lectureEnCours) lectureEnCours.stop();
   rendre();
+});
+
+// On note chaque SMS ouvert (sans bloquer le lien) ; au retour dans Dawa, le bouton passe au proche suivant.
+vue.addEventListener('click', (e) => {
+  const lien = e.target.closest('[data-sms-tel]');
+  if (!lien || !alerte) return;
+  alerte.smsEnvoyes = [...new Set([...(alerte.smsEnvoyes || []), lien.dataset.smsTel])];
+  ecrire('dawa.alerte', alerte, sessionStorage);
+  setTimeout(() => { if (surEcranAlerte()) rendre(); }, 800);
+});
+const surEcranAlerte = () => Boolean(alerte) && etapeSos === 'alerte' && (location.hash.slice(1) || 'sos').startsWith('sos');
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && surEcranAlerte()) rendre();
 });
 
 vue.addEventListener('click', (e) => {
